@@ -665,6 +665,21 @@ const HERRAMIENTA_TIENDA_PRODUCTO = {
     },
   },
 };
+const HERRAMIENTA_TIENDA_PEDIDO = {
+  type: 'function',
+  function: {
+    name: 'consultar_pedido_tienda',
+    description: 'Consulta el ESTADO de un pedido de la tienda virtual (store.pronetsys.com.co) y, si está pendiente de pago, las indicaciones para pagar. Úsala cuando el cliente pregunte por su pedido/compra/orden. REQUIERE dos datos: el código del pedido (empieza por "PS-") y el correo con el que compró; si falta alguno, pídeselo ANTES de llamar la herramienta.',
+    parameters: {
+      type: 'object',
+      properties: {
+        codigo: { type: 'string', description: 'Código del pedido tal como lo tiene el cliente (empieza por "PS-", ej. "PS-261120-A1B2C").' },
+        email: { type: 'string', description: 'Correo electrónico con el que se realizó la compra.' },
+      },
+      required: ['codigo', 'email'],
+    },
+  },
+};
 
 // Herramienta para enviar el QR de pago (Bre-B) como imagen
 const HERRAMIENTA_QR = {
@@ -718,7 +733,7 @@ function herramientasActivas() {
   if (runtime.enableSmtp && mailer.disponible()) t.push(HERRAMIENTA_CORREO);
   if (runtime.enablePagos && qrDisponible()) t.push(HERRAMIENTA_QR);
   if (runtime.enableGlpi && glpi.disponible()) t.push(HERRAMIENTA_BUSCAR_ENTIDAD, HERRAMIENTA_TICKET_PREPARAR, HERRAMIENTA_TICKET_FINALIZAR, HERRAMIENTA_TICKET_ESTADO, HERRAMIENTA_CASOS_ABIERTOS);
-  if (runtime.enableTienda && tienda.disponible()) t.push(HERRAMIENTA_TIENDA_BUSCAR, HERRAMIENTA_TIENDA_PRODUCTO);
+  if (runtime.enableTienda && tienda.disponible()) t.push(HERRAMIENTA_TIENDA_BUSCAR, HERRAMIENTA_TIENDA_PRODUCTO, HERRAMIENTA_TIENDA_PEDIDO);
   return t;
 }
 
@@ -971,6 +986,49 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
       return `No pude obtener el detalle de ese producto. Comparte el enlace para que el cliente lo revise: ${args.url}. PROHIBIDO inventar especificaciones.`;
     }
   }
+  if (nombre === 'consultar_pedido_tienda') {
+    const urlAuto = tienda.urlConsultaPedido();
+    try {
+      const p = await tienda.pedido(args.codigo, args.email);
+      if (p.faltanDatos) {
+        return `Faltan datos para consultar el pedido. Pídele al cliente el CÓDIGO del pedido (empieza por "PS-") y el CORREO con el que compró, y vuelve a intentar.`;
+      }
+      if (p.noDisponible) {
+        // El endpoint JSON aún no existe en la tienda: NO inventes estados.
+        return `Por ahora no puedo leer el estado del pedido automáticamente. Indícale al cliente que puede consultarlo él mismo, con su código (PS-) y su correo, en: ${urlAuto}. Si prefiere, puede escribir al asesor: 3014665399 (https://wa.me/573014665399). PROHIBIDO inventar el estado del pedido.`;
+      }
+      if (p.noEncontrado) {
+        return `No encontré un pedido con ese código y correo. Pídele que verifique el CÓDIGO (empieza por "PS-") y el CORREO de la compra e intente de nuevo, o que use la autoconsulta: ${urlAuto}. NO inventes un estado.`;
+      }
+      const lineas = [];
+      if (p.codigo) lineas.push(`Código: ${p.codigo}`);
+      if (p.estadoTexto || p.estado) lineas.push(`Estado: ${p.estadoTexto || p.estado}`);
+      if (p.fecha) lineas.push(`Fecha del pedido: ${p.fecha}`);
+      if (p.total) lineas.push(`Total: ${p.total}`);
+      if (Array.isArray(p.items) && p.items.length) {
+        const its = p.items.map((i) => `  • ${i.cantidad ? i.cantidad + 'x ' : ''}${i.nombre || ''}${i.precio ? ' — ' + i.precio : ''}`.trimEnd());
+        lineas.push(`Artículos:\n${its.join('\n')}`);
+      }
+      if (p.envio && (p.envio.estado || p.envio.transportadora || p.envio.guia || p.envio.url)) {
+        const e = p.envio;
+        const partes = [e.estado, e.transportadora && `transportadora: ${e.transportadora}`, e.guia && `guía: ${e.guia}`, e.url && `rastreo: ${e.url}`].filter(Boolean);
+        lineas.push(`Envío: ${partes.join(' · ')}`);
+      }
+      const pendiente = p.pendientePago === true || String(p.estado || '').toLowerCase() === 'pendiente_pago';
+      if (pendiente) {
+        const instr = [];
+        if (p.instruccionesPago) instr.push(p.instruccionesPago);
+        if (p.linkPago) instr.push(`Enlace de pago (Wompi): ${p.linkPago}`);
+        if (!p.linkPago && !p.instruccionesPago) instr.push(`Puede completar el pago desde la autoconsulta de su pedido: ${urlAuto} (allí encontrará el botón de pago de Wompi).`);
+        lineas.push(`PENDIENTE DE PAGO. Indicaciones para pagar (compártelas con el cliente, TAL CUAL):\n${instr.map((x) => '  • ' + x).join('\n')}`);
+      }
+      console.log(`🛒 (chat) ${chatId} consultó pedido ${p.codigo || args.codigo}: ${p.estadoTexto || p.estado}${pendiente ? ' [pendiente pago]' : ''}`);
+      return `Estado del pedido (responde SOLO con estos datos, de "usted"; PROHIBIDO inventar lo que no esté aquí. Si está PENDIENTE DE PAGO, dale las indicaciones de pago):\n${lineas.join('\n')}`;
+    } catch (e) {
+      console.warn('🛒 tienda pedido error:', e.message);
+      return `No pude consultar el estado del pedido en este momento. Indícale al cliente que lo consulte con su código (PS-) y su correo en ${urlAuto}, o que escriba al asesor 3014665399. PROHIBIDO inventar el estado.`;
+    }
+  }
   if (nombre === 'enviar_correo') {
     await mailer.enviar({ to: args.para, subject: args.asunto, text: args.mensaje });
     console.log(`✉️  (chat) ${chatId} envió correo a ${args.para}`);
@@ -1058,7 +1116,8 @@ Pronetsys tiene una tienda en línea de productos físicos y licencias (portáti
 - PRECIOS: repite el precio TAL CUAL lo entrega la tienda, incluida su nota ("IVA incluido" o "Excluido de IVA") si la trae. NO calcules, agregues ni quites IVA tú.
 - ENVÍOS: desde Medellín a toda Colombia; el envío NO está incluido en el precio y se paga contra entrega a la transportadora. El software/licencias se entrega por correo tras confirmar el pago. Más detalle: ${tienda.conf.url}/politicas/envios.
 - GARANTÍA (si el producto trae su propio texto de garantía en el detalle, usa ESE; esta es la política general): Nuevos → garantía del *fabricante*, se tramita en el centro de servicio autorizado de la marca; si llega con defecto de fábrica, hay cambio por la misma referencia dentro de 7 días hábiles. NO digas que la tienda gestiona la garantía de los productos nuevos. Reacondicionados → 6 meses con Pronetsys. Licencias → soporte de activación.
-- COMPRA: el pago es anticipado por transferencia; para comprar, comparte el enlace del producto y, si hace falta, conéctalo con un asesor.
+- COMPRA Y PAGO: la tienda tiene pago en línea con *Wompi* (tarjeta, PSE, Nequi) desde el mismo sitio; para comprar, comparte el enlace del producto y, si hace falta, conéctalo con un asesor.
+- CONSULTA DE PEDIDOS: si el cliente pregunta por su pedido/compra/orden (estado, si ya pagó, cuándo llega), usa "consultar_pedido_tienda". ANTES de llamarla necesitas DOS datos: el CÓDIGO del pedido (empieza por "PS-") y el CORREO con el que compró; si falta alguno, pídeselo (una pregunta a la vez). Informa el estado TAL CUAL lo devuelva la herramienta; si está PENDIENTE DE PAGO, dale las indicaciones/enlace de pago que te entregue. PROHIBIDO inventar estados de pedido: si la herramienta dice que no puede leerlo o no lo encuentra, remítelo a la autoconsulta ${tienda.conf.url}/consultar-pedido o a un asesor.
 - ACTITUD DE VENTAS: cuando el cliente pregunte por artículos de la tienda, compórtate como un ASESOR COMERCIAL: sé proactivo y cordial, resalta los beneficios, resuelve dudas, sugiere alternativas o accesorios relacionados que EXISTAN en la tienda (verifícalos con las herramientas), y guía con naturalidad hacia la compra o la cotización. Sin presionar, sin inventar y sin prometer lo que no esté confirmado.
 - COTIZACIÓN FORMAL: si el cliente pide una cotización formal de uno o varios productos, sigue la regla de "Cotizaciones formales" de la guía: pide y confirma Nombre completo, Correo, Teléfono y —si es empresa— Nombre y NIT de la empresa; guárdalos con "guardar_cliente" y pregúntale si la quiere por correo o por WhatsApp.`;
   }
