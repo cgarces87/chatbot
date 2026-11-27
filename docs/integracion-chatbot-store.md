@@ -14,7 +14,7 @@
 |---|---|---|
 | `GET /api/buscar?q=` | ✅ **En producción** | Búsqueda de productos con precio |
 | `GET /api/producto/{slug}` | ✅ **En producción** | Ficha/características de un producto |
-| `GET /api/pedido?codigo=&email=` | 🟡 **Hecho en local — falta subir a producción** | Estado del pedido + indicaciones de pago (Wompi) |
+| `GET /api/pedido?codigo=&email=` | ✅ **En producción** (26-nov-2026) | Estado del pedido + indicaciones de pago (Wompi) |
 
 Reglas comunes a los tres:
 
@@ -109,9 +109,9 @@ GET /api/producto/no-existe-123
 
 ---
 
-## 3. `GET /api/pedido?codigo={codigo}&email={email}` — 🟡 hecho en local, falta producción
+## 3. `GET /api/pedido?codigo={codigo}&email={email}` — ✅ en producción
 
-**Estado (26-nov-2026):** el equipo de la tienda ya lo implementó y lo probó en **local**; **falta subirlo a producción**. Nos avisan para la validación de punta a punta. (Antes solo existía la autoconsulta HTML en `/consultar-pedido` con CSRF + honeypot + cookie, pensada para el navegador; el bot **no** la scrapea.)
+**Estado (26-nov-2026):** **en producción.** Validado el 404 desde el servidor del bot (server-to-server): `HTTP 404` · `Content-Type: application/json; charset=utf-8` · `Cache-Control: no-store` · `{"error":"no encontrado"}`. Falta validar la ruta feliz (200) con un código+correo real. (Antes solo existía la autoconsulta HTML en `/consultar-pedido` con CSRF + honeypot + cookie, pensada para el navegador; el bot **no** la scrapea.)
 
 ### Contrato
 
