@@ -1037,6 +1037,24 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
   return 'Herramienta desconocida.';
 }
 
+// ------------------------------------------------------------
+//  Saludo en firme: bienvenida EXACTA cuando el primer mensaje es solo un saludo
+// ------------------------------------------------------------
+// Texto literal (palabra por palabra) que se envía como bienvenida. Debe coincidir
+// con el saludo de la base de conocimiento (guía §2). Los * dan negrita en WhatsApp.
+const SALUDO_FIJO = '¡Hola! 👋 Bienvenido a *Pronetsys*. Gracias por escribirnos. ¿En qué le podemos ayudar hoy? En caso de necesitar soporte, solo hágamelo saber y con gusto le guiaré.';
+
+// ¿El mensaje es ÚNICAMENTE un saludo (sin producto/pregunta)? Conservador: si trae
+// cualquier palabra que no sea de saludo, devuelve false y lo resuelve el modelo.
+function esSoloSaludo(txt) {
+  if (!txt) return false;
+  let s = String(txt).toLowerCase();
+  s = s.replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); // quita emojis, signos y números
+  if (!s || s.length > 40) return false;
+  const esTok = (w) => /^(hola+s?|holi+s?|ola+|hey+|hola|hello|hi|buena+s?|bueno+s?|buen|d[ií]as?|d[ií]a|tardes?|noches?|qu[eé]|tal|saludos?|cordiales?|se[nñ]ores?|equipo|pronetsys|c[oó]mo|est[aá]n|est[aá]s|est[aá]|va|quiubo|qiubo|epa|al[oó]|andan|muy)$/.test(w);
+  return s.split(' ').every(esTok);
+}
+
 async function askOpenAI(chatId, userMessage, extraSystem = '') {
   const prev = await store.getRecent(chatId, runtime.maxHistory * 2);
   let sys = systemBase(extraSystem);
@@ -1053,6 +1071,17 @@ Si más abajo aparece una ficha de CLIENTE CONOCIDO, NO use la bienvenida genér
   // Ficha del cliente (mini-CRM): si ya lo conocemos, dárselo al modelo
   let cliente = null;
   try { cliente = await store.getCliente(chatId); } catch { /* driver sin soporte */ }
+
+  // 👋 SALUDO EN FIRME: primer mensaje + es SOLO un saludo + NO es cliente conocido
+  // -> bienvenida EXACTA, determinística (no pasa por el modelo). Persistimos el turno
+  // para que cuente como el saludo inicial y no se vuelva a saludar.
+  if (!prev.length && esSoloSaludo(userMessage) && !(cliente && cliente.nombre)) {
+    await store.append(chatId, 'user', userMessage);
+    await store.append(chatId, 'assistant', SALUDO_FIJO);
+    console.log(`👋 (chat) ${chatId}: saludo en firme (bienvenida literal)`);
+    return SALUDO_FIJO;
+  }
+
   if (cliente && (cliente.nombre || cliente.email || cliente.empresa || cliente.interfaz || cliente.resumen)) {
     const f = [];
     if (cliente.nombre) f.push(`Nombre: ${cliente.nombre}`);
@@ -1119,7 +1148,7 @@ Pronetsys tiene una tienda en línea de productos físicos y licencias (portáti
 - COMPRA Y PAGO: la tienda tiene pago en línea con *Wompi* (tarjeta, PSE, Nequi) desde el mismo sitio; para comprar, comparte el enlace del producto y, si hace falta, conéctalo con un asesor.
 - CONSULTA DE PEDIDOS: si el cliente pregunta por su pedido/compra/orden (estado, si ya pagó, cuándo llega), usa "consultar_pedido_tienda". ANTES de llamarla necesitas DOS datos: el CÓDIGO del pedido (empieza por "PS-") y el CORREO con el que compró; si falta alguno, pídeselo (una pregunta a la vez). Informa el estado TAL CUAL lo devuelva la herramienta; si está PENDIENTE DE PAGO, dale las indicaciones/enlace de pago que te entregue. PROHIBIDO inventar estados de pedido: si la herramienta dice que no puede leerlo o no lo encuentra, remítelo a la autoconsulta ${tienda.conf.url}/consultar-pedido o a un asesor.
 - ACTITUD DE VENTAS: cuando el cliente pregunte por artículos de la tienda, compórtate como un ASESOR COMERCIAL: sé proactivo y cordial, resalta los beneficios, resuelve dudas, sugiere alternativas o accesorios relacionados que EXISTAN en la tienda (verifícalos con las herramientas), y guía con naturalidad hacia la compra o la cotización. Sin presionar, sin inventar y sin prometer lo que no esté confirmado.
-- COTIZACIÓN FORMAL: si el cliente pide una cotización formal de uno o varios productos, sigue la regla de "Cotizaciones formales" de la guía: pide y confirma Nombre completo, Correo, Teléfono y —si es empresa— Nombre y NIT de la empresa; guárdalos con "guardar_cliente" y pregúntale si la quiere por correo o por WhatsApp.`;
+- COTIZACIÓN FORMAL: si el cliente pide una cotización formal, sigue la regla de "Cotizaciones formales" de la guía: pregunta PRIMERO si es a nombre de PERSONA NATURAL o de EMPRESA y pide/confirma los datos que correspondan — persona natural: Nombre completo, Cédula, Correo, Celular; empresa: Nombre de la empresa, NIT, Correo de la empresa, Nombre de contacto, Teléfono de contacto. Si la cotización es de productos de la tienda, pide ADEMÁS los enlaces (URL) o las referencias de los productos a cotizar (ayúdale con "buscar_en_tienda" si no los tiene). Guárdalos con "guardar_cliente" y pregúntale si la quiere por correo o por WhatsApp.`;
   }
 
   const messages = [{ role: 'system', content: sys }, ...prev, { role: 'user', content: userMessage }];
