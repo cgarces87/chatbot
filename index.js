@@ -1051,7 +1051,9 @@ function esSoloSaludo(txt) {
   let s = String(txt).toLowerCase();
   s = s.replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); // quita emojis, signos y números
   if (!s || s.length > 40) return false;
-  const esTok = (w) => /^(hola+s?|holi+s?|ola+|hey+|hola|hello|hi|buena+s?|bueno+s?|buen|d[ií]as?|d[ií]a|tardes?|noches?|qu[eé]|tal|saludos?|cordiales?|se[nñ]ores?|equipo|pronetsys|c[oó]mo|est[aá]n|est[aá]s|est[aá]|va|quiubo|qiubo|epa|al[oó]|andan|muy)$/.test(w);
+  // OJO: no incluir saludos en inglés (hello/hi) — el saludo en firme es en español;
+  // un saludo en inglés debe ir al modelo para que responda en inglés.
+  const esTok = (w) => /^(hola+s?|holi+s?|ola+|hey+|buena+s?|bueno+s?|buen|d[ií]as?|d[ií]a|tardes?|noches?|qu[eé]|tal|saludos?|cordiales?|se[nñ]ores?|equipo|pronetsys|c[oó]mo|est[aá]n|est[aá]s|est[aá]|va|quiubo|qiubo|epa|al[oó]|andan|muy)$/.test(w);
   return s.split(' ').every(esTok);
 }
 
