@@ -1276,8 +1276,9 @@ async function transcribirAudio(base64, mimetype) {
     : mt.includes('wav') ? 'wav'
     : mt.includes('mp4') || mt.includes('m4a') ? 'm4a' : 'ogg';
   const file = await toFile(buf, 'audio.' + ext, { type: mt.split(';')[0] || 'audio/ogg' });
-  const tr = await openai.audio.transcriptions.create({ file, model: 'whisper-1', language: 'es' });
-  return (tr.text || '').trim();
+  // No forzamos idioma: dejamos que Whisper lo DETECTE (para distinguir español de inglés).
+  const tr = await openai.audio.transcriptions.create({ file, model: 'whisper-1', response_format: 'verbose_json' });
+  return { texto: (tr.text || '').trim(), idioma: String(tr.language || '').toLowerCase() };
 }
 
 // ------------------------------------------------------------
@@ -1653,9 +1654,16 @@ app.post('/webhook', async (req, res) => {
         if (type === 'ptt' || type === 'audio' || mt.startsWith('audio/')) {
           if (!runtime.enableAudio) { await sendWhatsApp(chatId, 'Por ahora no proceso audios. Por favor escríbame su consulta en texto.'); return; }
           console.log(`🎤 ${chatId}: [audio] transcribiendo...`);
-          const texto = await transcribirAudio(media.data, media.mimetype);
+          const { texto, idioma } = await transcribirAudio(media.data, media.mimetype);
+          // Audio en INGLÉS: solo damos soporte en inglés por TEXTO. Pedimos que escriba.
+          if (/^(en|english)/.test(idioma)) {
+            console.log(`🎤 ${chatId}: [audio] idioma=${idioma} → inglés no soportado por voz`);
+            await sendWhatsApp(chatId, "Sorry, we don't support voice notes in English yet. Please type your message in English and I'll be glad to help you. 🙂");
+            state.messagesHandled++;
+            return;
+          }
           if (!texto) { await sendWhatsApp(chatId, '🤖 No logré entender el audio. ¿Puedes repetirlo o escribirlo?'); return; }
-          console.log(`   → "${texto}"`);
+          console.log(`   → "${texto}" [${idioma || 'es'}]`);
           const reply = await askOpenAI(chatId, texto);
           await sendWhatsApp(chatId, reply);
           state.messagesHandled++;
