@@ -143,10 +143,11 @@ GET /api/pedido?codigo=PS-261120-A1B2C&email=cliente@correo.com
   "linkPago": "https://store.pronetsys.com.co/pedido/PS-261120-A1B2C?t=TOKEN", // SOLO pago en línea, con Wompi en producción y sin pago en proceso. Es la PÁGINA DEL PEDIDO con token (allí está el botón de Wompi), NO checkout.wompi.co. Si no aplica, se omite.
 
   "envio": {                              // opcional — info de despacho si aplica
-    "estado": "En tránsito",              // texto libre
-    "transportadora": "Interrapidísimo",  // opcional
-    "guia": "1234567890",                 // opcional — número de guía
-    "url": "https://..."                  // opcional — enlace de rastreo
+    "estado": "En camino. Al recibirlo, pague al mensajero $8.000 del domicilio.", // texto libre (YA incluye el costo del domicilio contra entrega si aplica)
+    "transportadora": "Envíos Express Urbanos (Medellín y áreas cercanas)", // opcional
+    "guia": "1234567890",                 // opcional — nº de guía (NO llega en transportadoras sin rastreo)
+    "url": "https://...",                 // opcional — enlace de rastreo (NO llega en transportadoras sin rastreo)
+    "costo": "$8.000"                     // opcional/extra — costo del domicilio ya formateado. IGNORABLE: su texto ya está en envio.estado
   },
 
   "items": [                              // opcional — resumen de lo comprado
@@ -167,6 +168,7 @@ GET /api/pedido?codigo=PS-261120-A1B2C&email=cliente@correo.com
 - **`pendiente_pago` por transferencia/asesor:** los pedidos recién hechos por transferencia o asesor salen como `estado: "pendiente_pago"` con `estadoTexto: "Recibido, pendiente de pago"`, y **siempre** con `instruccionesPago` (datos de la cuenta, asesor o pago en línea). → El texto genérico del bot de «autoconsulta con botón de Wompi» **no** saldrá.
 - **`linkPago`:** solo en pedidos de pago en línea, cuando Wompi está en **producción** y no hay un pago en proceso. Es la **página del pedido con token** (`…/pedido/PS-…?t=…`), no `checkout.wompi.co`: así la vista previa de WhatsApp no gasta intentos de pago y el cliente ve el monto con el costo de la pasarela y la opción de transferencia. **Hoy Wompi está en pruebas → no sale `linkPago`** hasta que el dueño lo pase a producción.
 - **`envio.estado`** también llega en pedidos **pagados que aún no salen** (tiempos de despacho) y en **digitales** (enviado al correo). Transportadoras sin rastreo (Envíos Express Urbanos, entrega directa) → sin `guia` ni `url`.
+- **Domicilio contra entrega (mensajería urbana):** cuando va con «Envíos Express Urbanos» y el panel anotó el costo, el **texto de `envio.estado` ya lo dice** (p. ej. *"En camino. Al recibirlo, pague al mensajero $8.000 del domicilio."*; en un pedido pagado que aún no sale: *"Irá con Envíos Express Urbanos (…): al recibirlo, se le pagan al mensajero $8.000 del domicilio."*). Hay además un campo extra **`envio.costo`** (`"$8.000"`, string ya formateado) que el bot **ignora** porque el texto ya está en `envio.estado`.
 - **Sin datos personales:** nunca sale nombre, documento, teléfono ni dirección.
 
 ### Valores de `estado` (normalizados)
