@@ -14,7 +14,7 @@
 |---|---|---|
 | `GET /api/buscar?q=` | ✅ **En producción** | Búsqueda de productos con precio |
 | `GET /api/producto/{slug}` | ✅ **En producción** | Ficha/características de un producto |
-| `GET /api/pedido?codigo=&email=` | ⏳ **POR DESARROLLAR** | Estado del pedido + indicaciones de pago (Wompi) |
+| `GET /api/pedido?codigo=&email=` | 🟡 **Hecho en local — falta subir a producción** | Estado del pedido + indicaciones de pago (Wompi) |
 
 Reglas comunes a los tres:
 
@@ -109,9 +109,9 @@ GET /api/producto/no-existe-123
 
 ---
 
-## 3. `GET /api/pedido?codigo={codigo}&email={email}` — ⏳ POR DESARROLLAR
+## 3. `GET /api/pedido?codigo={codigo}&email={email}` — 🟡 hecho en local, falta producción
 
-**Esto es lo pendiente.** Hoy existe la autoconsulta por HTML en `/consultar-pedido` (formulario con CSRF + honeypot + cookie, pensado para el navegador del cliente). El bot **no** la scrapea (frágil y riesgoso para info de pago). Se necesita **un solo endpoint JSON equivalente**.
+**Estado (26-nov-2026):** el equipo de la tienda ya lo implementó y lo probó en **local**; **falta subirlo a producción**. Nos avisan para la validación de punta a punta. (Antes solo existía la autoconsulta HTML en `/consultar-pedido` con CSRF + honeypot + cookie, pensada para el navegador; el bot **no** la scrapea.)
 
 ### Contrato
 
@@ -138,9 +138,9 @@ GET /api/pedido?codigo=PS-261120-A1B2C&email=cliente@correo.com
   "fecha": "20/11/2026",                  // opcional — string ya formateado
   "total": "$1.448.230",                  // opcional — STRING ya formateado
 
-  "pendientePago": true,                  // opcional pero recomendado — true si falta pagar
-  "linkPago": "https://checkout.wompi.co/l/XXXXXX", // SOLO si pendientePago: enlace de pago (Wompi). Si no hay, omitir.
-  "instruccionesPago": "Puede pagar en línea con tarjeta, PSE o Nequi desde el botón de Wompi; una vez confirmado el pago, su pedido pasa a preparación.", // opcional
+  "pendientePago": true,                  // SIEMPRE presente (true/false)
+  "instruccionesPago": "Realice la transferencia a la cuenta … / pague en línea …", // SIEMPRE que pendientePago=true (transferencia con datos de la cuenta, asesor, o pago en línea). El bot la repite TAL CUAL.
+  "linkPago": "https://store.pronetsys.com.co/pedido/PS-261120-A1B2C?t=TOKEN", // SOLO pago en línea, con Wompi en producción y sin pago en proceso. Es la PÁGINA DEL PEDIDO con token (allí está el botón de Wompi), NO checkout.wompi.co. Si no aplica, se omite.
 
   "envio": {                              // opcional — info de despacho si aplica
     "estado": "En tránsito",              // texto libre
@@ -150,12 +150,24 @@ GET /api/pedido?codigo=PS-261120-A1B2C&email=cliente@correo.com
   },
 
   "items": [                              // opcional — resumen de lo comprado
-    { "nombre": "Dell OptiPlex 3060", "cantidad": 1, "precio": "$1.448.230" }
+    { "nombre": "Dell OptiPlex 3060", "cantidad": 1, "precio": "$1.448.230" } // precio = TOTAL del renglón (cantidad × unitario), igual que la página del pedido
   ],
 
-  "url": "https://store.pronetsys.com.co/consultar-pedido" // opcional — enlace de autoconsulta
+  "url": "https://store.pronetsys.com.co/consultar-pedido", // opcional — enlace de autoconsulta
+
+  // Campos extra que el bot IGNORA (pueden venir o no):
+  "totalEnLinea": "$1.470.000"           // total + costo de la pasarela (solo pago en línea)
+  // "items[].aviso": "bajo pedido"       // aviso por renglón
 }
 ```
+
+### Precisiones confirmadas por la tienda (26-nov-2026)
+
+- **Entrada flexible:** `codigo` acepta minúsculas, espacios y sin el prefijo «PS-»; `email` no distingue mayúsculas. (El bot pasa lo que escriba el cliente tal cual.)
+- **`pendiente_pago` por transferencia/asesor:** los pedidos recién hechos por transferencia o asesor salen como `estado: "pendiente_pago"` con `estadoTexto: "Recibido, pendiente de pago"`, y **siempre** con `instruccionesPago` (datos de la cuenta, asesor o pago en línea). → El texto genérico del bot de «autoconsulta con botón de Wompi» **no** saldrá.
+- **`linkPago`:** solo en pedidos de pago en línea, cuando Wompi está en **producción** y no hay un pago en proceso. Es la **página del pedido con token** (`…/pedido/PS-…?t=…`), no `checkout.wompi.co`: así la vista previa de WhatsApp no gasta intentos de pago y el cliente ve el monto con el costo de la pasarela y la opción de transferencia. **Hoy Wompi está en pruebas → no sale `linkPago`** hasta que el dueño lo pase a producción.
+- **`envio.estado`** también llega en pedidos **pagados que aún no salen** (tiempos de despacho) y en **digitales** (enviado al correo). Transportadoras sin rastreo (Envíos Express Urbanos, entrega directa) → sin `guia` ni `url`.
+- **Sin datos personales:** nunca sale nombre, documento, teléfono ni dirección.
 
 ### Valores de `estado` (normalizados)
 
@@ -177,8 +189,13 @@ GET /api/pedido?codigo=PS-261120-A1B2C&email=cliente@correo.com
 → 200  { "codigo": "PS-261120-A1B2C", "estado": "enviado", "estadoTexto": "Enviado", "envio": { "transportadora": "Interrapidísimo", "guia": "1234567890" } }
 
 GET /api/pedido?codigo=PS-000000-XXXX&email=otro@correo.com
-→ 404  { "error": "no encontrado" }
+→ 404  { "error": "no encontrado" }   // código y correo no coinciden, o formato inválido (no se dice cuál falló)
 ```
+
+### Errores y límite de intentos
+
+- **`404` `{"error":"no encontrado"}`** (`application/json`): código+correo no coinciden o formato inválido. El bot pide verificar y/o remite a la autoconsulta; no inventa.
+- **`429` `{"error":"demasiados intentos"}`** con `Retry-After: 900`: tras 30 fallos en 15 min desde una IP, o 8 con un mismo código (anti-fuerza bruta). El bot trata el 429 (como cualquier status ≠200/404) como error y **degrada** a la autoconsulta + asesor, sin inventar. **Correcto, no hay que cambiar nada.**
 
 ---
 
