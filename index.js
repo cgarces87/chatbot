@@ -1040,9 +1040,35 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
 // ------------------------------------------------------------
 //  Saludo en firme: bienvenida EXACTA cuando el primer mensaje es solo un saludo
 // ------------------------------------------------------------
+// Determina, de forma determinística (NO depende del modelo), si AHORA estamos dentro
+// del horario de atención de asesores en Colombia: L–V 8:00 a. m.–4:30 p. m. y
+// sábados hasta 12:00 p. m. Domingos (y festivos) no hay atención de asesores.
+// Nota: los festivos de Colombia no se calculan aquí; si cae en festivo se cubre con
+// la nota de texto del prompt. El caso principal (tarde/noche/fin de semana) sí es exacto.
+function estadoHorarioAsesores(tz) {
+  tz = tz || 'America/Bogota';
+  const now = new Date();
+  // Partes numéricas en la zona horaria objetivo (en-US para evitar rarezas de locale).
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(now).map((x) => [x.type, x.value])
+  );
+  const dowMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const dow = dowMap[p.weekday];
+  let hh = parseInt(p.hour, 10); if (hh === 24) hh = 0; // algunos entornos dan "24" a medianoche
+  const mins = hh * 60 + parseInt(p.minute, 10);
+  let dentro;
+  if (dow >= 1 && dow <= 5) dentro = mins >= 8 * 60 && mins <= 16 * 60 + 30; // L–V 8:00–16:30
+  else if (dow === 6) dentro = mins >= 8 * 60 && mins <= 12 * 60;            // Sáb 8:00–12:00
+  else dentro = false;                                                       // Dom
+  let ahoraTexto; try { ahoraTexto = now.toLocaleString('es-CO', { timeZone: tz }); } catch { ahoraTexto = now.toISOString(); }
+  return { dentro, ahoraTexto };
+}
+
 // Texto literal (palabra por palabra) que se envía como bienvenida. Debe coincidir
 // con el saludo de la base de conocimiento (guía §2). Los * dan negrita en WhatsApp.
-const SALUDO_FIJO = '¡Hola! 👋 Bienvenido a *Pronetsys*. Gracias por escribirnos. ¿En qué le podemos ayudar hoy? En caso de necesitar soporte, solo hágamelo saber y con gusto le guiaré.';
+const SALUDO_FIJO ='¡Hola! 👋 Bienvenido a *Pronetsys*. Gracias por escribirnos. ¿En qué le podemos ayudar hoy? En caso de necesitar soporte, solo hágamelo saber y con gusto le guiaré.';
 
 // ¿El mensaje es ÚNICAMENTE un saludo (sin producto/pregunta)? Conservador: si trae
 // cualquier palabra que no sea de saludo, devuelve false y lo resuelve el modelo.
@@ -1096,6 +1122,19 @@ Si más abajo aparece una ficha de CLIENTE CONOCIDO, NO use la bienvenida genér
     sys += `\n\nCLIENTE CONOCIDO (ficha guardada de contactos anteriores — nos escribe desde un número/UID que ya reconocemos):\n- ${f.join('\n- ')}\nAl inicio del contacto salúdalo por su nombre registrado, UNA SOLA VEZ, y trátalo como cliente que regresa (ej. "¡Hola, [Nombre]! Qué gusto saludarle de nuevo."). Si tienes su empresa registrada, puedes mencionarla con naturalidad para dar continuidad. Ten presente la conversación y las gestiones anteriores con este cliente: están en el historial reciente de mensajes y en el "Resumen de gestiones anteriores"; retómalas en vez de empezar de cero. NO vuelvas a pedirle datos que ya están en la ficha: si los necesitas para agendar, solo confírmalos (ej. "¿le envío la confirmación al correo que tenemos registrado?").`;
   }
   sys += `\n\nFICHA DEL CLIENTE: cuando el cliente diga su nombre, correo, teléfono, empresa o NIT, o muestre interés en una interfaz, llama la herramienta "guardar_cliente" con esos datos y un "resumen" breve actualizado de la conversación. Hazlo en el mismo turno en que el dato aparezca.`;
+
+  // ESTADO DE HORARIO (determinístico, NO lo calcula el modelo): decide si remitir con
+  // un humano ahora o pedir que deje el mensaje por estar fuera de horario de asesores.
+  {
+    const eh = estadoHorarioAsesores(calendar.conf && calendar.conf.timezone);
+    sys += `\n\n=== ESTADO DE HORARIO (dato del sistema — NO lo calcules ni lo pongas en duda) ===
+Hora actual en Colombia: ${eh.ahoraTexto}.
+Horario de atención de asesores: lunes a viernes 8:00 a. m.–4:30 p. m. y sábados hasta 12:00 p. m. Domingos y festivos no hay atención de asesores.
+ESTADO AHORA: ${eh.dentro ? 'DENTRO del horario de atención de asesores.' : '⚠️ FUERA del horario de atención de asesores.'}
+${eh.dentro
+  ? 'Por tanto, si el cliente pide hablar con un humano/asesor: aplica la regla normal — pídele primero el nombre (guárdalo con "guardar_cliente") y SOLO ENTONCES comparte el contacto del asesor 3014665399.'
+  : 'Por tanto, si el cliente pide hablar con un humano/asesor: NO le entregues el contacto del asesor. Pídele primero su nombre (guárdalo con "guardar_cliente") y luego dile con amabilidad que en este momento estamos FUERA del horario de atención y pídele que deje por este medio su mensaje o consulta; indícale que se le contactará el siguiente día hábil. EXCEPCIÓN: si es una falla/incidente que detiene la operación de un cliente con contrato, no lo mandes a dejar mensaje: sigue el flujo de soporte técnico (sección de soporte), cuya franja de incidentes es más amplia.'}`;
+  }
   if (runtime.enableCalendar && calendar.disponible()) {
     const ahora = new Date().toLocaleString('es-CO', { timeZone: calendar.conf.timezone });
     sys += `\n\n=== AGENDAMIENTO DE CITAS (REGLA OBLIGATORIA, PRIORIDAD MÁXIMA) ===
