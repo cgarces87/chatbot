@@ -1022,8 +1022,14 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
         if (!p.linkPago && !p.instruccionesPago) instr.push(`Puede completar el pago desde la autoconsulta de su pedido: ${urlAuto} (allí encontrará el botón de pago de Wompi).`);
         lineas.push(`PENDIENTE DE PAGO. Indicaciones para pagar (compártelas con el cliente, TAL CUAL):\n${instr.map((x) => '  • ' + x).join('\n')}`);
       }
-      console.log(`🛒 (chat) ${chatId} consultó pedido ${p.codigo || args.codigo}: ${p.estadoTexto || p.estado}${pendiente ? ' [pendiente pago]' : ''}`);
-      return `Estado del pedido (responde SOLO con estos datos, de "usted"; PROHIBIDO inventar lo que no esté aquí. Si está PENDIENTE DE PAGO, dale las indicaciones de pago):\n${lineas.join('\n')}`;
+      // "Novedad de pedido": mensaje de la tienda cuando algo impide seguir el pedido
+      // (p. ej. producto agotado tras el pago). Se entrega TAL CUAL y se remite a un asesor.
+      const esNovedad = /^\s*novedad de pedido/i.test(String(p.estadoTexto || ''));
+      console.log(`🛒 (chat) ${chatId} consultó pedido ${p.codigo || args.codigo}: ${p.estadoTexto || p.estado}${pendiente ? ' [pendiente pago]' : ''}${esNovedad ? ' [NOVEDAD]' : ''}`);
+      return `Estado del pedido (responde SOLO con estos datos, de "usted"; PROHIBIDO inventar lo que no esté aquí. Si está PENDIENTE DE PAGO, dale las indicaciones de pago):\n${lineas.join('\n')}`
+        + (esNovedad
+          ? `\n\n⚠️ NOVEDAD DE PEDIDO: el "Estado" de arriba es un mensaje de la tienda sobre una novedad con el pedido (p. ej. un producto que se agotó después del pago). Entrégaselo al cliente COMPLETO y TAL CUAL, sin resumirlo, acortarlo ni suavizarlo. NO ofrezcas soluciones, plazos, reembolsos ni devoluciones que NO estén escritos en ese mensaje (si el propio mensaje menciona una devolución de dinero, solo transmite lo que dice, sin añadir condiciones ni tiempos). Luego remítelo con un asesor humano aplicando la regla de horario: en horario de atención, pide el nombre y comparte el 3014665399; fuera de horario, pide que deje su mensaje y que se le contactará el siguiente día hábil.`
+          : '');
     } catch (e) {
       console.warn('🛒 tienda pedido error:', e.message);
       return `No pude consultar el estado del pedido en este momento. Indícale al cliente que lo consulte con su código (PS-) y su correo en ${urlAuto}, o que escriba al asesor 3014665399. PROHIBIDO inventar el estado.`;
