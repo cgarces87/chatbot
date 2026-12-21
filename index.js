@@ -645,10 +645,10 @@ const HERRAMIENTA_TIENDA_BUSCAR = {
   type: 'function',
   function: {
     name: 'buscar_en_tienda',
-    description: 'Busca productos en la tienda virtual de Pronetsys (store.pronetsys.com.co) por nombre o palabra clave y devuelve nombre, precio y enlace. Úsala cuando el cliente pregunte por un producto, su precio o disponibilidad (equipos, portátiles, periféricos, licencias de software, redes, CCTV, impresión, UPS, etc.).',
+    description: 'Busca productos en la tienda virtual de Pronetsys (store.pronetsys.com.co) y devuelve nombre, precio y enlace. Úsala SIEMPRE que el cliente pregunte por un producto, su precio o disponibilidad (equipos, portátiles, periféricos, redes/switches, CCTV, impresión, UPS, licencias, etc.), AUNQUE lo describa con muchas características. El sistema ya normaliza el término (quita acentos, guiones y palabras vacías) y amplía la búsqueda para traer la mayor cantidad de coincidencias y opciones relacionadas.',
     parameters: {
       type: 'object',
-      properties: { consulta: { type: 'string', description: 'Texto a buscar (ej. "mouse logitech", "portátil dell", "licencia office").' } },
+      properties: { consulta: { type: 'string', description: 'Palabras clave CORTAS, no la frase completa del cliente. Use el tipo de producto y, si acaso, la marca o 1 característica clave (ej.: "switch gigabit", "switch 24 puertos", "impresora etiquetas", "mouse logitech", "portátil dell"). NO incluya frases largas con muchas especificaciones ni palabras como "necesito/cotizar/para": reducen las coincidencias. Si busca por un modelo con guion (ej. "BT-461P"), puede escribirlo con o sin guion. Puede hacer 2-3 búsquedas con términos distintos si la primera trae pocas opciones.' } },
       required: ['consulta'],
     },
   },
@@ -936,12 +936,13 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
     try {
       const r = await tienda.buscar(args.consulta);
       if (!r.items.length) {
-        return `No encontré productos para "${args.consulta}" en la tienda. Dile al cliente que no aparece con ese término y ofrécele revisar la tienda (${tienda.conf.url}) o conectarlo con un asesor. PROHIBIDO inventar productos o precios.`;
+        return `No encontré productos para "${args.consulta}" en la tienda (ya probé variantes del término). Antes de rendirte, intenta una nueva búsqueda con MENOS palabras y más generales (solo el tipo de producto y, si acaso, la marca; ej.: "switch", "switch gigabit", "impresora etiquetas"). Si aun así no aparece nada, dile al cliente que no lo tenemos con ese término, ofrécele revisar la tienda (${tienda.conf.url}) o conectarlo con un asesor. PROHIBIDO inventar productos o precios.`;
       }
       const lineas = r.items.map((p) => `- ${p.nombre} — ${p.precio} → ${p.url}`).join('\n');
-      console.log(`🛒 (chat) ${chatId} buscó en tienda: "${args.consulta}" -> ${r.items.length} resultado(s)`);
-      return `Resultados de la tienda para "${args.consulta}"${r.total > r.items.length ? ` (mostrando ${r.items.length} de ${r.total})` : ''}:\n${lineas}\n\n`
-        + 'Preséntaselos al cliente con su precio TAL CUAL (si el precio trae una nota de IVA como "IVA incluido" o "Excluido de IVA", mantenla; NO calcules ni modifiques el IVA). '
+      console.log(`🛒 (chat) ${chatId} buscó en tienda: "${args.consulta}" -> ${r.items.length} resultado(s)${r.ampliado ? ' [ampliado]' : ''}`);
+      return `Resultados de la tienda para "${args.consulta}"${r.total > r.items.length ? ` (mostrando ${r.items.length} de ~${r.total})` : ''}`
+        + `${r.ampliado ? ' — son OPCIONES RELACIONADAS (no coincidencia exacta): preséntalas como alternativas que podrían servirle y, si hace falta, pídele una precisión (marca, nº de puertos, etc.) para afinar' : ''}:\n${lineas}\n\n`
+        + 'Preséntale estas opciones al cliente (no te quedes callado ni digas que no hay: ofrécele lo que más se acerque a lo que pidió) con su precio TAL CUAL (si el precio trae una nota de IVA como "IVA incluido" o "Excluido de IVA", mantenla; NO calcules ni modifiques el IVA). '
         + 'Para características de uno específico, usa "ver_producto_tienda" con su url. PROHIBIDO inventar datos que no estén aquí.';
     } catch (e) {
       console.warn('🛒 tienda buscar error:', e.message);
