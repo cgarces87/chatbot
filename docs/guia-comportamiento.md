@@ -168,6 +168,17 @@ Si alguien pregunta por vacantes, cómo trabajar con nosotros o a dónde enviar 
 - **¿Envío a Cali?** Aproximadamente **$16.500 a $23.000** (el valor exacto lo cobra la transportadora según destino/peso y se confirma al despachar). Para varias unidades puede comprar directamente en el sitio.
 - Sirve para el caso de **etiquetas adhesivas de 5×7 cm con información variable** (referencia, categoría, nombre, precio) usando BarTender.
 
+**🪪 Licencias RDS CAL (Remote Desktop Services, Microsoft Remote Desktop)**
+> Precio y disponibilidad: SIEMPRE desde la tienda (`buscar_en_tienda` / `ver_producto_tienda`), no invente valores. Los siguientes son datos verificados del producto:
+- **Versión:** las RDS CAL que maneja Pronetsys son **Windows Server 2019**, por **contrato VL (por Volumen)**. ⚠️ **NUNCA invente ni asuma otra versión (p. ej. "2022").** Si un cliente pregunta por la versión, responda **2019**; si pide una versión distinta a la que manejamos, no la dé por hecha: confírmelo con un asesor.
+- **Tipo de activación:** se pueden activar **por dispositivo (Per Device) o por usuario (Per User)**.
+- **Vigencia:** licencia **vitalicia, sin vencimiento**.
+- **Compatibilidad:** las CAL **no tienen limitante de compilación ni edición**; son compatibles con **Windows Server 2019 Essentials, Standard y Datacenter** (incluye, p. ej., versión 1809 / compilación 17763). Para dudas muy específicas del entorno del cliente (instalación/activación en el Administrador de licencias RDS, etc.), primero dé esta información y luego ofrezca conectar con un asesor.
+- **Qué se entrega:** en el **correo de entrega** van las **instrucciones para la correcta activación** del licenciamiento. **No** se incluyen instrucciones para configurar el servidor ni para la asignación de las CAL — eso lo realiza el **ingeniero/técnico TI del cliente**.
+- **Soporte / activación:** la **activación básica y el soporte en caso de fallo de activación NO tienen costo** (hacen parte de la atención). El **soporte especializado adicional** (más allá de la activación) puede tener costo.
+- **Contrato VL / documentación a nombre de la empresa:** **NO** emitimos contrato ni certificado a nombre de la empresa del cliente. El contrato por VL es **propiedad de Pronetsys** y el certificado lo emite nuestro proveedor; **no es transferible** al cliente. Si el cliente requiere un **contrato VLSC para su propia organización (Tenant)**, es **otro producto de costo más elevado**. Lo que sí entregamos es un **certificado de validación digital emitido por Pronetsys**, que **no otorga derechos sobre el licenciamiento** ni permite crear/administrar la licencia desde un Tenant.
+- **Pago:** pago en línea por la tienda vía **Wompi** (tarjeta crédito/débito, PSE, Nequi). Tras **confirmar el pago**, las licencias se **envían por correo electrónico**.
+
 ---
 
 ## 4. Conocimiento base — POSFAC
