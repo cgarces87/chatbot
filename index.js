@@ -71,6 +71,8 @@ const runtime = {
   // Recordatorio por inactividad: si el cliente deja de escribir, el bot pregunta si sigue ahí
   enableNudge: (process.env.ENABLE_NUDGE ?? 'true') === 'true',
   nudgeSeconds: parseInt(process.env.NUDGE_SECONDS || '60', 10) || 60,
+  // Máximo de recordatorios por conversación (para no insistir una y otra vez)
+  nudgeMax: Math.max(0, parseInt(process.env.NUDGE_MAX ?? '1', 10) || 0),
 };
 
 // Configura el módulo de la tienda virtual con los valores del entorno
@@ -372,10 +374,25 @@ function contarHandoff() {
 //  respuesta del bot (es decir, cuando el cliente vuelve a escribir).
 // ============================================================
 const nudgeTimers = new Map(); // chatId -> timeout
+// Estadística por chat para NO insistir: cuántos recordatorios llevamos en la
+// conversación actual. Si el cliente vuelve tras un silencio largo, se considera
+// una conversación nueva y el contador se reinicia.
+const nudgeStats = new Map(); // chatId -> { count, lastClientAt }
+const NUDGE_RESET_MS = 3 * 60 * 60 * 1000; // 3 h sin escribir => nueva conversación
 
 function cancelarNudge(chatId) {
   const t = nudgeTimers.get(chatId);
   if (t) { clearTimeout(t); nudgeTimers.delete(chatId); }
+}
+
+// Registra que el cliente escribió. Reinicia el contador de recordatorios si pasó
+// bastante tiempo desde su último mensaje (nueva conversación).
+function registrarMensajeCliente(chatId) {
+  if (!chatId) return;
+  const now = Date.now();
+  const st = nudgeStats.get(chatId);
+  if (!st || (now - st.lastClientAt) > NUDGE_RESET_MS) nudgeStats.set(chatId, { count: 0, lastClientAt: now });
+  else st.lastClientAt = now;
 }
 
 function programarNudge(chatId) {
@@ -395,14 +412,21 @@ function programarNudge(chatId) {
 async function dispararNudge(chatId) {
   // Revalidamos condiciones EN EL MOMENTO de disparar (el estado pudo cambiar)
   if (!runtime.enableNudge) return;
+  if (runtime.nudgeMax <= 0) return;          // recordatorios desactivados por tope
   if (runtime.paused) return;
   if (estaIgnorado(chatId)) return;
   if (handoffActivo(chatId)) return;          // un humano tomó la conversación
   if (ticketEvidencia.has(chatId)) return;    // está adjuntando evidencia de un caso
+  // Tope por conversación: no insistir una y otra vez tras cada silencio.
+  const st = nudgeStats.get(chatId);
+  if (st && st.count >= runtime.nudgeMax) return;
   const texto = await componerNudge(chatId);
-  if (!texto) return;
+  if (!texto) return;                          // no corresponde recordar (ver componerNudge)
   await sendWhatsApp(chatId, texto);
-  console.log(`⏰ Recordatorio de inactividad enviado a ${chatId}`);
+  const st2 = nudgeStats.get(chatId) || { count: 0, lastClientAt: Date.now() };
+  st2.count += 1;
+  nudgeStats.set(chatId, st2);
+  console.log(`⏰ Recordatorio de inactividad enviado a ${chatId} (${st2.count}/${runtime.nudgeMax})`);
 }
 
 // Redacta un recordatorio breve y contextual (menciona el tema pendiente si lo hubo).
@@ -414,14 +438,16 @@ async function componerNudge(chatId) {
     // Si el cliente fue el último en escribir, no corresponde el recordatorio
     const ultimo = prev[prev.length - 1];
     if (ultimo && ultimo.role === 'user') return null;
-    const sys = 'Eres parte del equipo de Pronetsys atendiendo por WhatsApp. El cliente lleva un rato sin responder. Escribe UN mensaje MUY breve (1 o 2 frases), cordial y tratándolo de USTED (PROHIBIDO tutear: nada de "tú", "te", "tienes"). Pregúntele amablemente si sigue ahí y, si en la conversación quedó un tema o producto pendiente, si aún le interesa ese tema (menciónelo en pocas palabras). No repita información extensa, no vuelva a saludar con un "hola" largo, no invente datos ni horarios. Formato WhatsApp (sin markdown de títulos). Responda ÚNICAMENTE con el mensaje para el cliente.';
+    const sys = 'Eres parte del equipo de Pronetsys atendiendo por WhatsApp. El cliente lleva un rato sin responder. PRIMERO decide si corresponde o no insistir con un recordatorio. NO corresponde insistir (y entonces NO debes escribir recordatorio) si el cliente, en sus últimos mensajes, YA dijo que va a consultar/pensarlo y volverá, que necesita tiempo, que está esperando respuesta de un asesor o por otro canal, se despidió o agradeció cerrando la conversación, o pidió que no le escribieran. En cualquiera de esos casos responde EXACTAMENTE con la palabra NO_NUDGE (en mayúsculas) y nada más. Si SÍ corresponde recordar, escribe UN mensaje MUY breve (1 o 2 frases), cordial y tratándolo de USTED (PROHIBIDO tutear: nada de "tú", "te", "tienes"). Pregúntele amablemente si sigue ahí y, si en la conversación quedó un tema o producto pendiente, si aún le interesa ese tema (menciónelo en pocas palabras). No repita información extensa, no vuelva a saludar con un "hola" largo, no invente datos ni horarios. Formato WhatsApp (sin markdown de títulos). Responde ÚNICAMENTE con el mensaje para el cliente o con NO_NUDGE.';
     const messages = [
       { role: 'system', content: sys },
       ...prev.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 800) })),
     ];
     const completion = await openai.chat.completions.create({ model: runtime.model, messages, max_tokens: 120, temperature: 0.6 });
     const out = (completion.choices?.[0]?.message?.content || '').trim();
-    return out || fallback;
+    if (!out) return fallback;
+    if (/no_?nudge/i.test(out)) return null;   // el modelo decidió que NO corresponde insistir
+    return out;
   } catch (e) {
     console.warn('⏰ No se pudo redactar el recordatorio:', e.message);
     return fallback;
@@ -1645,8 +1671,10 @@ app.post('/webhook', async (req, res) => {
 
     if (!chatId || fromMe || !permitido) return;
 
-    // ⏰ El cliente escribió: cancelamos cualquier recordatorio de inactividad pendiente
+    // ⏰ El cliente escribió: cancelamos cualquier recordatorio pendiente y registramos
+    //    su mensaje (para el tope de recordatorios por conversación).
     cancelarNudge(chatId);
+    registrarMensajeCliente(chatId);
 
     // 🚫 Número/chat en la lista de ignorados: no respondemos
     if (estaIgnorado(chatId)) {
@@ -1962,6 +1990,7 @@ app.post('/api/admin/config', authAdmin, async (req, res) => {
     if (updates.STRICT_MODE !== undefined) runtime.strict = updates.STRICT_MODE === 'true';
     if (updates.ENABLE_NUDGE !== undefined) runtime.enableNudge = updates.ENABLE_NUDGE === 'true';
     if (updates.NUDGE_SECONDS !== undefined) runtime.nudgeSeconds = parseInt(updates.NUDGE_SECONDS, 10) || runtime.nudgeSeconds;
+    if (updates.NUDGE_MAX !== undefined) runtime.nudgeMax = Math.max(0, parseInt(updates.NUDGE_MAX, 10) || 0);
     if (updates.ENABLE_CALENDAR !== undefined) runtime.enableCalendar = updates.ENABLE_CALENDAR === 'true';
     if (['GOOGLE_CALENDAR_ID', 'GOOGLE_CALENDAR_TIMEZONE', 'GOOGLE_MEET_LINK'].some(k => updates[k] !== undefined)) configurarCalendario();
     if (updates.ENABLE_SMTP !== undefined) runtime.enableSmtp = updates.ENABLE_SMTP === 'true';
@@ -2340,7 +2369,7 @@ let tunnelProc = null;
   console.log(`✉️  Correo SMTP: ${runtime.enableSmtp ? (mailer.disponible() ? 'ACTIVO' : 'activado pero sin host/usuario/clave') : 'desactivado'}`);
   console.log(`🎫 Soporte GLPI: ${runtime.enableGlpi ? (glpi.disponible() ? 'ACTIVO (tickets disponibles)' : 'activado pero sin URL/tokens') : 'desactivado'}`);
   console.log(`🛒 Tienda virtual: ${runtime.enableTienda ? (tienda.disponible() ? 'ACTIVA (' + tienda.conf.url + ')' : 'activada pero sin STORE_URL') : 'desactivada'}`);
-  console.log(`⏰ Recordatorio por inactividad: ${runtime.enableNudge ? 'ACTIVO (' + runtime.nudgeSeconds + 's)' : 'desactivado'}`);
+  console.log(`⏰ Recordatorio por inactividad: ${runtime.enableNudge ? 'ACTIVO (' + runtime.nudgeSeconds + 's, máx ' + runtime.nudgeMax + '/conversación)' : 'desactivado'}`);
   console.log(`🔧 Herramientas del bot activas: ${herramientasActivas().map((t) => t.function.name).join(', ') || 'NINGUNA'}`);
 
   // Monitor de saldo de OpenAI (alertas por correo + WhatsApp cuando queda poco/se agota)
