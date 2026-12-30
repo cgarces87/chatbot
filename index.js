@@ -1078,13 +1078,27 @@ async function ejecutarHerramienta(nombre, args, chatId, ctx = {}) {
 // sábados hasta 12:00 p. m. Domingos (y festivos) no hay atención de asesores.
 // Nota: los festivos de Colombia no se calculan aquí; si cae en festivo se cubre con
 // la nota de texto del prompt. El caso principal (tarde/noche/fin de semana) sí es exacto.
+// Cierres temporales (vacaciones/festividades) en que NO hay atención de asesores,
+// aunque sea día/hora hábil. Fechas en zona America/Bogota, inclusivas (YYYY-MM-DD).
+//  - regreso: texto de cuándo retomamos la atención (para decírselo al cliente).
+//  - rango:   texto legible del periodo cerrado (para el aviso previo).
+const CIERRES = [
+  {
+    desde: '2026-12-31', hasta: '2027-01-03',
+    motivo: 'cierre de fin de año',
+    regreso: 'el lunes 4 de enero de 2027',
+    rango: 'del jueves 31 de diciembre de 2026 al domingo 3 de enero de 2027',
+  },
+];
+
 function estadoHorarioAsesores(tz) {
   tz = tz || 'America/Bogota';
   const now = new Date();
   // Partes numéricas en la zona horaria objetivo (en-US para evitar rarezas de locale).
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+      timeZone: tz, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
     }).formatToParts(now).map((x) => [x.type, x.value])
   );
   const dowMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -1095,8 +1109,21 @@ function estadoHorarioAsesores(tz) {
   if (dow >= 1 && dow <= 5) dentro = mins >= 8 * 60 && mins <= 16 * 60 + 30; // L–V 8:00–16:30
   else if (dow === 6) dentro = mins >= 8 * 60 && mins <= 12 * 60;            // Sáb 8:00–12:00
   else dentro = false;                                                       // Dom
+  // Cierre temporal: ¿hoy cae dentro de un periodo cerrado? ¿o viene uno en los próximos 7 días?
+  const hoy = `${p.year}-${p.month}-${p.day}`;
+  const cierre = CIERRES.find((c) => hoy >= c.desde && hoy <= c.hasta) || null;
+  let cierreProximo = null;
+  if (!cierre) {
+    const diaMs = 86400000;
+    const hoyMs = Date.parse(hoy + 'T00:00:00Z');
+    for (const c of CIERRES) {
+      const d = (Date.parse(c.desde + 'T00:00:00Z') - hoyMs) / diaMs;
+      if (d > 0 && d <= 7) { cierreProximo = c; break; }
+    }
+  }
+  if (cierre) dentro = false; // durante un cierre no hay atención, sea la hora que sea
   let ahoraTexto; try { ahoraTexto = now.toLocaleString('es-CO', { timeZone: tz }); } catch { ahoraTexto = now.toISOString(); }
-  return { dentro, ahoraTexto };
+  return { dentro, ahoraTexto, cierre, cierreProximo };
 }
 
 // Texto literal (palabra por palabra) que se envía como bienvenida. Debe coincidir
@@ -1160,13 +1187,26 @@ Si más abajo aparece una ficha de CLIENTE CONOCIDO, NO use la bienvenida genér
   // un humano ahora o pedir que deje el mensaje por estar fuera de horario de asesores.
   {
     const eh = estadoHorarioAsesores(calendar.conf && calendar.conf.timezone);
+    let estadoLinea, instruccionHandoff;
+    if (eh.cierre) {
+      estadoLinea = `⚠️ FUERA — cierre temporal por ${eh.cierre.motivo} (${eh.cierre.rango}). Retomamos la atención ${eh.cierre.regreso}.`;
+      instruccionHandoff = `Por tanto, si el cliente pide hablar con un humano/asesor o deja una solicitud: NO le entregues el contacto del asesor ni prometas contacto "el siguiente día hábil". Pídele primero su nombre (guárdalo con "guardar_cliente"), dile con amabilidad que en este momento estamos fuera de servicio por ${eh.cierre.motivo} y que retomamos la atención ${eh.cierre.regreso}, y pídele que deje por este medio su mensaje o consulta para contactarlo apenas regresemos. EXCEPCIÓN: si es una falla/incidente que detiene la operación de un cliente con contrato, sigue el flujo de soporte técnico (sección de soporte).`;
+    } else if (eh.dentro) {
+      estadoLinea = 'DENTRO del horario de atención de asesores.';
+      instruccionHandoff = 'Por tanto, si el cliente pide hablar con un humano/asesor: aplica la regla normal — pídele primero el nombre (guárdalo con "guardar_cliente") y SOLO ENTONCES comparte el contacto del asesor 3014665399.';
+    } else {
+      estadoLinea = '⚠️ FUERA del horario de atención de asesores.';
+      instruccionHandoff = 'Por tanto, si el cliente pide hablar con un humano/asesor: NO le entregues el contacto del asesor. Pídele primero su nombre (guárdalo con "guardar_cliente") y luego dile con amabilidad que en este momento estamos FUERA del horario de atención y pídele que deje por este medio su mensaje o consulta; indícale que se le contactará el siguiente día hábil. EXCEPCIÓN: si es una falla/incidente que detiene la operación de un cliente con contrato, no lo mandes a dejar mensaje: sigue el flujo de soporte técnico (sección de soporte), cuya franja de incidentes es más amplia.';
+    }
+    // Aviso de cierre próximo (dentro de los 7 días): para informar proactivamente si preguntan.
+    const avisoPrevio = eh.cierreProximo
+      ? `\nAVISO DE CIERRE PRÓXIMO: ${eh.cierreProximo.rango} no habrá atención de asesores por ${eh.cierreProximo.motivo}; retomamos ${eh.cierreProximo.regreso}. Si el cliente pregunta por atención, entregas o soporte en esas fechas, infórmaselo con amabilidad (y que lo atenderemos a nuestro regreso).`
+      : '';
     sys += `\n\n=== ESTADO DE HORARIO (dato del sistema — NO lo calcules ni lo pongas en duda) ===
 Hora actual en Colombia: ${eh.ahoraTexto}.
 Horario de atención de asesores: lunes a viernes 8:00 a. m.–4:30 p. m. y sábados hasta 12:00 p. m. Domingos y festivos no hay atención de asesores.
-ESTADO AHORA: ${eh.dentro ? 'DENTRO del horario de atención de asesores.' : '⚠️ FUERA del horario de atención de asesores.'}
-${eh.dentro
-  ? 'Por tanto, si el cliente pide hablar con un humano/asesor: aplica la regla normal — pídele primero el nombre (guárdalo con "guardar_cliente") y SOLO ENTONCES comparte el contacto del asesor 3014665399.'
-  : 'Por tanto, si el cliente pide hablar con un humano/asesor: NO le entregues el contacto del asesor. Pídele primero su nombre (guárdalo con "guardar_cliente") y luego dile con amabilidad que en este momento estamos FUERA del horario de atención y pídele que deje por este medio su mensaje o consulta; indícale que se le contactará el siguiente día hábil. EXCEPCIÓN: si es una falla/incidente que detiene la operación de un cliente con contrato, no lo mandes a dejar mensaje: sigue el flujo de soporte técnico (sección de soporte), cuya franja de incidentes es más amplia.'}`;
+ESTADO AHORA: ${estadoLinea}
+${instruccionHandoff}${avisoPrevio}`;
   }
   if (runtime.enableCalendar && calendar.disponible()) {
     const ahora = new Date().toLocaleString('es-CO', { timeZone: calendar.conf.timezone });
