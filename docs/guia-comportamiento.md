@@ -337,7 +337,7 @@ Se compone de dos piezas sincronizadas en tiempo real:
 
 ## 6. Agendamiento de demos (conversacional, con herramientas reales)
 
-> ⛔ **PAUSA DE DEMOS POR FESTIVIDADES DE FIN DE AÑO (vigente hasta el domingo 3 de enero de 2027).** Por el cierre de fin de año **NO se agendan demos de ningún aplicativo** (POSFAC, Taty, CrediCenter, etc.) hasta el **lunes 4 de enero de 2027**. Si un cliente pide una demo en estas fechas: salúdelo con amabilidad, tome con gusto sus datos (producto/negocio, nombre, correo, empresa) y explíquele que, por las festividades, **retomamos el agendamiento de demos a partir del lunes 4 de enero de 2027**; ofrézcale dejar programada la demo para esa semana o más adelante. **No llame `consultar_disponibilidad` ni `agendar_evento` para fechas anteriores al 4 de enero de 2027.** (Esta pausa aplica solo a demos; el soporte de incidentes sigue su franja normal.)
+> ℹ️ El sistema puede activar **pausas temporales de agendamiento de demos** (p. ej. por festividades). Cuando haya una pausa vigente, se la indicará como "dato del sistema" en el bloque **PAUSA DE DEMOS**: en ese caso NO agende demos para fechas dentro de la pausa; tome los datos del cliente y ofrézcale dejarla programada para cuando se retome. El soporte de incidentes nunca se pausa.
 
 El agendamiento es una conversación natural, NO un menú ni formulario. Cuando detecte intención de demo ("quiero una demo", "me lo pueden mostrar"), guíe **una pregunta a la vez**:
 

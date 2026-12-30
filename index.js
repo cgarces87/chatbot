@@ -1091,6 +1091,16 @@ const CIERRES = [
   },
 ];
 
+// Pausa temporal de AGENDAMIENTO DE DEMOS (solo demos; el soporte de incidentes sigue
+// su franja normal). Vigente mientras hoy < `hasta` (fecha, zona America/Bogota); se
+// retira SOLA al llegar esa fecha, sin tocar código. `hasta` = primer día en que se
+// vuelven a agendar demos.
+const PAUSA_DEMOS = {
+  hasta: '2027-01-04',
+  motivo: 'festividades de fin de año',
+  regreso: 'el lunes 4 de enero de 2027',
+};
+
 function estadoHorarioAsesores(tz) {
   tz = tz || 'America/Bogota';
   const now = new Date();
@@ -1122,8 +1132,10 @@ function estadoHorarioAsesores(tz) {
     }
   }
   if (cierre) dentro = false; // durante un cierre no hay atención, sea la hora que sea
+  // Pausa de demos: activa mientras hoy sea anterior a PAUSA_DEMOS.hasta. Se apaga sola.
+  const pausaDemos = (PAUSA_DEMOS && hoy < PAUSA_DEMOS.hasta) ? PAUSA_DEMOS : null;
   let ahoraTexto; try { ahoraTexto = now.toLocaleString('es-CO', { timeZone: tz }); } catch { ahoraTexto = now.toISOString(); }
-  return { dentro, ahoraTexto, cierre, cierreProximo };
+  return { dentro, ahoraTexto, cierre, cierreProximo, pausaDemos };
 }
 
 // Texto literal (palabra por palabra) que se envía como bienvenida. Debe coincidir
@@ -1207,6 +1219,11 @@ Hora actual en Colombia: ${eh.ahoraTexto}.
 Horario de atención de asesores: lunes a viernes 8:00 a. m.–4:30 p. m. y sábados hasta 12:00 p. m. Domingos y festivos no hay atención de asesores.
 ESTADO AHORA: ${estadoLinea}
 ${instruccionHandoff}${avisoPrevio}`;
+    // Pausa de demos por festividades (determinística; se apaga sola en la fecha de corte).
+    if (eh.pausaDemos) {
+      sys += `\n\n=== PAUSA DE DEMOS (dato del sistema — NO lo pongas en duda) ===
+⛔ Por ${eh.pausaDemos.motivo} NO se agendan demos de ningún aplicativo (POSFAC, Taty, CrediCenter, etc.) hasta ${eh.pausaDemos.regreso}. Si el cliente pide una demo: salúdalo con amabilidad, toma con gusto sus datos (producto/tipo de negocio, nombre, correo, empresa — guárdalos con "guardar_cliente") y explícale que, por las festividades, retomamos el agendamiento de demos ${eh.pausaDemos.regreso}; ofrécele dejarla programada para esa semana o más adelante. NO llames "consultar_disponibilidad" ni "agendar_evento" para fechas anteriores a ${eh.pausaDemos.regreso}. Esta pausa aplica SOLO a demos; el soporte de incidentes sigue su franja normal.`;
+    }
   }
   if (runtime.enableCalendar && calendar.disponible()) {
     const ahora = new Date().toLocaleString('es-CO', { timeZone: calendar.conf.timezone });
