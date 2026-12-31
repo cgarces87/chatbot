@@ -1101,6 +1101,16 @@ const PAUSA_DEMOS = {
   regreso: 'el lunes 4 de enero de 2027',
 };
 
+// Cierre temporal de COMPRAS y DESPACHOS por fin de año. Activa desde `desde` a las
+// `desdeMin` minutos (16:00 = 4:00 p. m.) y hasta `hasta` (primer día en que se reabre,
+// hora America/Bogota). Se apaga SOLA al llegar `hasta`. Al reabrir habrá ajuste de precios.
+const PAUSA_COMPRAS = {
+  desde: '2026-12-30', desdeMin: 16 * 60, // hoy 4:00 p. m.
+  hasta: '2027-01-04',                    // reabre este día
+  regreso: 'el lunes 4 de enero de 2027',
+  motivo: 'cierre de fin de año',
+};
+
 function estadoHorarioAsesores(tz) {
   tz = tz || 'America/Bogota';
   const now = new Date();
@@ -1134,8 +1144,14 @@ function estadoHorarioAsesores(tz) {
   if (cierre) dentro = false; // durante un cierre no hay atención, sea la hora que sea
   // Pausa de demos: activa mientras hoy sea anterior a PAUSA_DEMOS.hasta. Se apaga sola.
   const pausaDemos = (PAUSA_DEMOS && hoy < PAUSA_DEMOS.hasta) ? PAUSA_DEMOS : null;
+  // Pausa de compras/despachos: activa desde `desde` 4:00 p. m. hasta `hasta`. Se apaga sola.
+  let pausaCompras = null;
+  if (PAUSA_COMPRAS && hoy < PAUSA_COMPRAS.hasta &&
+      (hoy > PAUSA_COMPRAS.desde || (hoy === PAUSA_COMPRAS.desde && mins >= PAUSA_COMPRAS.desdeMin))) {
+    pausaCompras = PAUSA_COMPRAS;
+  }
   let ahoraTexto; try { ahoraTexto = now.toLocaleString('es-CO', { timeZone: tz }); } catch { ahoraTexto = now.toISOString(); }
-  return { dentro, ahoraTexto, cierre, cierreProximo, pausaDemos };
+  return { dentro, ahoraTexto, cierre, cierreProximo, pausaDemos, pausaCompras };
 }
 
 // Texto literal (palabra por palabra) que se envía como bienvenida. Debe coincidir
@@ -1223,6 +1239,10 @@ ${instruccionHandoff}${avisoPrevio}`;
     if (eh.pausaDemos) {
       sys += `\n\n=== PAUSA DE DEMOS (dato del sistema — NO lo pongas en duda) ===
 ⛔ Por ${eh.pausaDemos.motivo} NO se agendan demos de ningún aplicativo (POSFAC, Taty, CrediCenter, etc.) hasta ${eh.pausaDemos.regreso}. Si el cliente pide una demo: salúdalo con amabilidad, toma con gusto sus datos (producto/tipo de negocio, nombre, correo, empresa — guárdalos con "guardar_cliente") y explícale que, por las festividades, retomamos el agendamiento de demos ${eh.pausaDemos.regreso}; ofrécele dejarla programada para esa semana o más adelante. NO llames "consultar_disponibilidad" ni "agendar_evento" para fechas anteriores a ${eh.pausaDemos.regreso}. Esta pausa aplica SOLO a demos; el soporte de incidentes sigue su franja normal.`;
+    }
+    if (eh.pausaCompras) {
+      sys += `\n\n=== COMPRAS Y DESPACHOS CERRADOS (dato del sistema — NO lo pongas en duda) ===
+⛔ Por ${eh.pausaCompras.motivo}, las COMPRAS están CERRADAS y NO hay despachos ni envíos hasta ${eh.pausaCompras.regreso}. Además, TODO está sujeto a inventario. Las compras se REABREN ${eh.pausaCompras.regreso}, fecha en la que también se hará un AJUSTE DE PRECIOS (por eso los precios actuales pueden variar). Si el cliente quiere comprar o pide un producto de la tienda: puedes darle la información del producto, pero infórmale con amabilidad que en este momento las compras están temporalmente cerradas por el ${eh.pausaCompras.motivo}, que no hay despachos ni envíos en estas fechas, que todo está sujeto a inventario, y que reabrimos ${eh.pausaCompras.regreso} con ajuste de precios (así que el valor puede variar). NO confirmes ventas, pagos ni despachos durante este periodo. Toma sus datos (guárdalos con "guardar_cliente") y ofrécele dejar anotado su interés/pedido para darle prioridad al reabrir. Esta pausa NO afecta el soporte de incidentes.`;
     }
   }
   if (runtime.enableCalendar && calendar.disponible()) {
